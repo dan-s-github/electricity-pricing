@@ -33,6 +33,8 @@ to install unchanged.
 | `packages/emhass.yaml` | REST commands and automation that run EMHASS and publish its plan |
 | `emhass/config.json` | EMHASS add-on configuration (sensors, battery and inverter limits) |
 | `dashboards/electricity-pricing.yaml` | Dashboard export: Overview, Pricing, Pricing v2 and EMHASS views |
+| `dashboards/electricity-pricing-apexcharts.yaml` | The same dashboard with apexcharts-card charts (the earlier version) |
+| `dashboards/electricity-pricing-sgcc.yaml` | The same dashboard with Statistics Graph Chart Card charts |
 | `docs/design-notes.md` | Why things are the way they are, including the bug history |
 
 ## Requirements
@@ -48,8 +50,11 @@ Custom integrations:
   "Home": the package reads `sensor.home_*` and `binary_sensor.home_peak`.
 - [Helios Forecast](https://github.com/ReikanYsora/Helios-Forecast),
   Solcast and Forecast.Solar for solar forecasts
-- [apexcharts-card](https://github.com/RomRider/apexcharts-card) for the
-  dashboard charts
+- [Plotly Graph Card](https://github.com/dbuezas/lovelace-plotly-graph-card)
+  for the dashboard charts, or
+  [apexcharts-card](https://github.com/RomRider/apexcharts-card) /
+  [Statistics Graph Chart Card](https://github.com/cataseven/Statistics-Graph-Chart-Card)
+  for the alternative dashboard files
 
 Optional: the [EMHASS add-on](https://github.com/davidusb-geek/emhass-add-on)
 (tested on v0.19.0; 0.18.10 and later need the API token secret
@@ -82,7 +87,8 @@ described under [EMHASS](#emhass) below).
    | Battery arbitrage minimum margin | your call, in NZD/kWh |
 
 5. Paste `dashboards/electricity-pricing.yaml` into a dashboard's raw
-   configuration editor.
+   configuration editor. Keep the quotes on the Plotly charts' `"y"` keys
+   and `overlaying: "y"`: the editor reads a bare `y` as `true`.
 
 ### EMHASS
 

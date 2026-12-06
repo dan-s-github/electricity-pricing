@@ -129,12 +129,10 @@ Helios forecast, so EMHASS gets no PV forecast there.
 
 ## Things that will go stale
 
-- **Some rates are still constants.** The live, forecast and nightly actual
-  prices, and the EMHASS request payload, come from Electricity Billing NZ.
-  The billing-cycle rate sensors and `tools/emhass-backtest/backtest.py`
-  still hardcode network, transmission, levy, loss factor, margins and GST.
-  Update them with the integration when Vector or Ecotricity changes its
-  pricing.
+- **Rates live only in Electricity Billing NZ.** Every price here, the
+  EMHASS payload and the backtest read them from it. When Vector or
+  Ecotricity changes its pricing, add the new version there, then rerun the
+  backtest's `export_tariff.sh` before backtesting the new period.
 - **Write order to the inverter matters.** The Alpha ESS integration sends
   the whole charge config on every write, so the automations always set
   the cap first and the switch last. See `docs/design-notes.md` before

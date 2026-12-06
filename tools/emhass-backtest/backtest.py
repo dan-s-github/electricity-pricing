@@ -19,9 +19,6 @@ import pandas as pd
 DATA = Path(__file__).parent / "data"
 TZ = "Pacific/Auckland"
 
-# Same constants as the emhass_naive_mpc_optim payload in packages/emhass.yaml
-GST, LOSS, PEAK, OFF, TRANS, LEVY, CREDIT = 1.15, 0.0476, 0.1504, 0.0457, 0.0302, 0.002, 0.0524
-IMP_MARGIN, EXP_MARGIN = 0.028, 0.019
 # Battery model for the simulation. Efficiencies are measured, not from
 # config: 10 Aug-13 Oct 2026 the battery's SOC rose 8.66%/kWh charged and fell
 # 9.01%/kWh discharged (round trip 0.98).
@@ -68,17 +65,45 @@ def pv_forecast(t, idx):
     return per.helios.reindex(idx).fillna(0).to_numpy()
 
 
+# Electricity Billing NZ's rates per half-hour (export_tariff.sh), the same
+# ones that price the emhass_naive_mpc_optim payload in packages/emhass.yaml.
+def _load_tariff():
+    path = DATA / "tariff.jsonl"
+    if not path.exists():
+        raise SystemExit(f"{path} is missing: run ./export_tariff.sh first")
+    rows = pd.read_json(path, lines=True)
+    return {pd.Timestamp(r["t"]).tz_convert(TZ): r for r in rows.to_dict("records")}
+
+
+TARIFF = _load_tariff()
+
+
+def rates(t):
+    try:
+        return TARIFF[t]
+    except KeyError:
+        raise SystemExit(f"No rates for {t} in data/tariff.jsonl: rerun ./export_tariff.sh "
+                         "with an earlier SINCE, or later (it covers up to 3 days ahead)") from None
+
+
 def is_peak(t, scenario):
-    m, h = (7 if scenario == "winter" else t.month), t.hour
-    return (m in (5, 9) and 17 <= h < 22) or (m in (6, 7, 8) and (7 <= h < 11 or 17 <= h < 22))
+    return rates(t)[f"band_{scenario}"] == "peak"
 
 
+# The integration's formulas (tariff.py): P_imp = ((S + m_imp) * L + N + T + V) * G,
+# P_exp = max(floor, S - m_exp + C) * G.
 def imp_price(spot_c, t, sc):
-    return ((spot_c / 100 + IMP_MARGIN) * (1 + LOSS) + (PEAK if is_peak(t, sc) else OFF) + TRANS + LEVY) * GST
+    r = rates(t)
+    return ((spot_c / 100 + r["imp_margin"]) * r["loss"] + r[f"network_{sc}"]
+            + r["transmission"] + r["levy"]) * r["gst"]
 
 
 def exp_price(spot_c, t, sc):
-    return (spot_c / 100 - EXP_MARGIN + (CREDIT if is_peak(t, sc) else 0)) * GST
+    r = rates(t)
+    ex_gst = spot_c / 100 - r["exp_margin"] + r[f"credit_{sc}"]
+    if r["export_floor"] is not None and not pd.isna(r["export_floor"]):
+        ex_gst = max(ex_gst, r["export_floor"])
+    return ex_gst * r["gst"]
 
 
 def apply(mode, power, soc, load, pv):

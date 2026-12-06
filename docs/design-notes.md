@@ -27,12 +27,14 @@ From the source bill (Vector network charges + ecoWHOLESALE energy + other charg
 - **GST:** 15%, applied last, multiplicatively (`* 1.15`) — the bill totals
   are GST-inclusive
 
-Electricity Billing NZ now applies all of this to the live and forecast
-prices and to the nightly actuals (its `price_at` action prices any
-period). The EMHASS request payload and the billing-cycle rate sensors still
-hardcode it as constants. **Those will go stale** — Vector's rates
-changed once already (1 Apr 2026) during this build. No mechanism currently
-alerts on rate changes; revisit periodically against a real bill.
+Electricity Billing NZ applies all of this, with each rate dated, and is
+the only place it's configured: the live, forecast and billing-cycle
+sensors, the nightly actuals (its `price_at` action prices any period), the
+EMHASS request payload (its live and forecast sensors) and the backtest
+(`tools/emhass-backtest/export_tariff.sh` runs its code over SSH). Vector's
+rates changed once already (1 Apr 2026) during this build, so add each new
+version to the integration before it takes effect. No mechanism alerts on
+rate changes; revisit periodically against a real bill.
 
 ### Retailer margin on ecoWHOLESALE energy
 
@@ -49,9 +51,7 @@ kWh match the bill's within about 5%, the gap is steady:
 All ex GST. It's a flat amount per kWh, not a percentage: it holds from
 0.7c to 16c spot. The months left out (Oct 2025, Dec 2025, Feb 2026) have
 gaps in grid power history, and Jan 2026 has none in InfluxDB. The margins
-live as `import_margin` / `export_margin` in every landed-price template
-(`packages/electricity_pricing.yaml`, `packages/emhass.yaml`) and as
-`IMP_MARGIN` / `EXP_MARGIN` in `tools/emhass-backtest/backtest.py`.
+live in Electricity Billing NZ's retailer plan.
 
 Ecotricity confirmed the margins on 2026-11-19 (see
 [ecotricity-margin-reply-2026-11-19.md](ecotricity-margin-reply-2026-11-19.md)):
@@ -82,9 +82,8 @@ has `UN` (import) and `EG` (export) channels, with no `CN` controlled
 channel. Strictly, the ICP fits **ARHLU** (uncontrolled): off-peak $0.0466,
 peak $0.1513, so +$0.0009/kWh, about $1-2/year. The config follows what the
 bill charges (ARHLC). If a bill ever shows the ARHLU rates, update
-the integration's network rates, and `peak_rate` and `offpeak_rate` in the
-templates that still have them (the billing-cycle import rate in
-`packages/electricity_pricing.yaml`, and `packages/emhass.yaml`).
+the integration's price category, and rerun the backtest's
+`export_tariff.sh`.
 
 The DER category (ARHLD: $0.0393 / $0.1440) needs a device of 1.2 kW or
 more that the retailer can turn off remotely, and the retailer must have
@@ -401,6 +400,12 @@ on it yet, the grid-charge advisory above still controls the inverter.
   config only knows peak/off-peak tariffs, so the `naive-mpc-optim` call
   carries the half-hourly landed import price, export price and Helios PV
   forecast (the `forecast` attribute of `sensor.helios_forecast_power_now`).
+  The prices are Electricity Billing NZ's: `sensor.home_import_price_live` /
+  `sensor.home_export_price_live` for the current period and the `forecast`
+  attribute of `sensor.home_import_price_forecast` /
+  `sensor.home_export_price_forecast` for later ones, rounded to 4 dp as the
+  hardcoded build-up was (identical on all 49 periods when switched,
+  2026-12-06).
   The price constants in `config.json` are a fallback only.
 - **Helios, not Solcast, for PV.** Over the first 8 tracked days
   (2026-09-23 to 09-30) the mean absolute daily error was Helios 7.0 kWh,
@@ -412,8 +417,6 @@ on it yet, the grid-charge advisory above still controls the inverter.
   was the wrong day until 2026-10-05 (bug 7), so the Helios figure
   compared each day's forecast with the next day's actual. Redo the
   comparison before relying on it.
-- **Rate constants are duplicated** in the `rest_command` payload - update
-  them there too when Vector's rates change.
 - **Plant values are measured, not from a datasheet:** 11.4 kWh installed,
   ±4.8 kW battery (largest seen in a week of history), 5 kW hybrid
   inverter, 12% minimum SOC (the inverter's current discharge floor).
@@ -473,8 +476,9 @@ than half-hourly prices do.
 
 ## Known limitations / things not yet done
 
-- **Rate constants will drift.** No alerting if Vector's rates or the
-  loss factor change again.
+- **Rates need adding by hand.** Nothing alerts when Vector's rates, the
+  loss factor or Ecotricity's margins change; add the new version to
+  Electricity Billing NZ.
 - **`offset:` for utility meters** is commented out — bill cycle start day
   (1st of month) is assumed; adjust if the actual billing cycle differs.
 - **Charge window is read to the hour.** The overnight price sensors and

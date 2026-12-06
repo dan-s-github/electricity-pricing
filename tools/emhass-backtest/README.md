@@ -51,9 +51,21 @@ Export history from one of two sources; both write the same `data/` files.
 ```sh
 cd tools/emhass-backtest
 uv run export_influx.py --since 2026-08-01  # or: ./export.sh (recorder)
+./export_tariff.sh 2026-08-01  # rates per half-hour from Electricity Billing NZ
 uv run prep.py       # half-hourly tables; energy balance check should be ~0 W
 uv run backtest.py   # or --start 2026-07-01 --end 2026-07-15 --only self_use,emhass_f03
 ```
+
+Prices come from Electricity Billing NZ, not constants. `export_tariff.sh`
+pipes `ha_tariff.py` into the Home Assistant container over SSH
+(`docker exec`, read-only), which builds the entry's tariff with the
+integration's own code and writes each half-hour's rates and band to
+`data/tariff.jsonl`. The backtest prices with the integration's formulas, so
+it matches the EMHASS payload, and a range that spans a rate change uses the
+rates in force on each date. The `winter` tariff takes the band the same
+time would have in July, with the rates in force on the day. Rerun it after
+changing the integration's rates, or when backtesting beyond its range (it
+covers up to three days past the export).
 
 `uv run` creates the environment from `pyproject.toml` and `uv.lock` on first use. To match a
 new add-on version, change the `emhass` pin in `pyproject.toml` and run `uv lock`.
@@ -121,3 +133,4 @@ so the current period uses the settled price; before 5 Oct
 | 2026-11-15 | 5-13 Oct, `--check-addon 12` | Add-on on EMHASS 0.18.9 (cvxpy 1.9.3, pandas 3.1.1, numpy 2.5.4, highspy 1.16.0). With only emhass, cvxpy and pandas pinned (local numpy 2.2.6, highspy 1.15.1): 12/12 first-step modes match, but 12 Oct 23:30 differs by 1717 W at a later step ($0.0012). With numpy and highspy pinned too: 12/12 identical. Config identical. |
 | 2026-11-19 | 5-13 Oct, `--check-addon 12` | Add-on on EMHASS 0.18.11 (cvxpy 1.9.3, pandas 3.1.1, numpy 2.5.5, highspy 1.16.0), dry runs authenticated with the API token. All five pinned: 12/12 identical, worst plan value difference $0.0000. Config identical. |
 | 2026-11-26 | 5-13 Oct, `--check-addon 12` | Add-on on EMHASS 0.19.0; image deps unchanged (cvxpy 1.9.3, pandas 3.1.1, numpy 2.5.5, highspy 1.16.0), so only the emhass pin moved. 12/12 identical incl. later steps, worst plan value difference $0.0000. Config identical. |
+| 2026-12-06 | 5-13 Oct, `--check-addon 12` | Prices from Electricity Billing NZ via `export_tariff.sh` instead of constants: identical to the old constants on all 4,124 half-hours and forecast periods (both tariffs, spot -5 to 80c), 12/12 identical incl. later steps, worst plan value difference $0.0000. Config identical. |

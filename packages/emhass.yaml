@@ -4,11 +4,11 @@
 #
 # EMHASS's static config can't express a half-hourly wholesale price, so every
 # run passes its forecasts in the request instead:
-#   load_cost_forecast  - landed import price per trading period (day-ahead
-#                         forecast + the same network/levy/GST build-up as
-#                         electricity_import_price in electricity_pricing.yaml)
-#   prod_price_forecast - export price per trading period (spot - retailer
-#                         margin + peak credit)
+#   load_cost_forecast  - landed import price per trading period
+#   prod_price_forecast - landed export price per trading period
+#                         (both from Electricity Billing NZ's live and forecast
+#                         sensors, so they carry the integration's rates,
+#                         losses, margins, peak credit and GST)
 #   pv_power_forecast   - Helios forecast curve, W
 # All three are {timestamp: value} maps, which EMHASS aligns onto its own
 # 30-min grid, so list lengths never have to match exactly.
@@ -27,43 +27,33 @@ rest_command:
       Authorization: !secret emhass_api_authorization
     content_type: application/json
     payload: >-
-      {%- set gst = 1.15 -%}
-      {%- set loss = 0.0476 -%}
-      {%- set peak_rate = 0.1504 -%}
-      {%- set offpeak_rate = 0.0457 -%}
-      {%- set transmission = 0.0302 -%}
-      {%- set levy = 0.002 -%}
-      {%- set peak_credit = 0.0524 -%}
-      {%- set import_margin = 0.028 -%}
-      {%- set export_margin = 0.019 -%}
       {%- set ns = namespace(cost=[], prod=[], pv=[]) -%}
 
-      {#- Current trading period: live price, already landed -#}
+      {#- Current trading period: live prices -#}
       {%- set period_start = now().replace(minute=(now().minute // 30) * 30, second=0, microsecond=0) -%}
       {%- set period_now = period_start.isoformat() -%}
-      {%- set peak_now = is_state('binary_sensor.vector_peak_period', 'on') -%}
-      {%- if is_number(states('sensor.electricity_import_price_live')) -%}
-        {%- set ns.cost = ns.cost + [(period_now, states('sensor.electricity_import_price_live') | float)] -%}
+      {%- if is_number(states('sensor.home_import_price_live')) -%}
+        {%- set ns.cost = ns.cost + [(period_now, states('sensor.home_import_price_live') | float | round(4))] -%}
       {%- endif -%}
-      {%- if is_number(states('sensor.electricity_spot_price_live')) -%}
-        {%- set spot_now = states('sensor.electricity_spot_price_live') | float -%}
-        {%- set ns.prod = ns.prod + [(period_now, ((spot_now - export_margin + (peak_credit if peak_now else 0)) * gst) | round(4))] -%}
+      {%- if is_number(states('sensor.home_export_price_live')) -%}
+        {%- set ns.prod = ns.prod + [(period_now, states('sensor.home_export_price_live') | float | round(4))] -%}
       {%- endif -%}
 
-      {#- Future trading periods: day-ahead forecast (c/kWh). Skip the current
-          period: the forecast polls every 5 min, so at :01/:31 it can still
-          hold it, and that row would overwrite the live price above.
-          Compare timestamps: same-zone datetimes compare by wall clock,
-          which gets the DST rollback hour wrong. -#}
-      {%- for p in state_attr('sensor.ros0221_c_kwh_day_ahead_forecast', 'forecast') or [] -%}
-        {%- set dt = as_datetime(p.period_start) | as_local -%}
-        {%- if dt.timestamp() > period_start.timestamp() -%}
-          {%- set peak = (dt.month in [5, 9] and 17 <= dt.hour < 22)
-                         or (dt.month in [6, 7, 8] and (7 <= dt.hour < 11 or 17 <= dt.hour < 22)) -%}
-          {%- set spot = p.price / 100 -%}
-          {%- set network = peak_rate if peak else offpeak_rate -%}
-          {%- set ns.cost = ns.cost + [(p.period_start, (((spot + import_margin) * (1 + loss) + network + transmission + levy) * gst) | round(4))] -%}
-          {%- set ns.prod = ns.prod + [(p.period_start, ((spot - export_margin + (peak_credit if peak else 0)) * gst) | round(4))] -%}
+      {#- Future trading periods: Electricity Billing NZ's forecast sensors
+          (NZD/kWh, landed per period). Skip the current period: the
+          forecast can still hold it, and that row would overwrite the live
+          price above. Compare timestamps: same-zone datetimes compare by
+          wall clock, which gets the DST rollback hour wrong. -#}
+      {%- for p in state_attr('sensor.home_import_price_forecast', 'forecast') or [] -%}
+        {%- set dt = as_datetime(p.period_start) -%}
+        {%- if dt and dt.timestamp() > period_start.timestamp() and is_number(p.price) -%}
+          {%- set ns.cost = ns.cost + [(p.period_start, p.price | float | round(4))] -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {%- for p in state_attr('sensor.home_export_price_forecast', 'forecast') or [] -%}
+        {%- set dt = as_datetime(p.period_start) -%}
+        {%- if dt and dt.timestamp() > period_start.timestamp() and is_number(p.price) -%}
+          {%- set ns.prod = ns.prod + [(p.period_start, p.price | float | round(4))] -%}
         {%- endif -%}
       {%- endfor -%}
 
@@ -163,11 +153,17 @@ automation:
       - condition: template
         value_template: >-
           {%- set period_start = now().replace(minute=(now().minute // 30) * 30, second=0, microsecond=0).timestamp() -%}
-          {%- set ns = namespace(prices=0, pv=0) -%}
-          {%- for p in state_attr('sensor.ros0221_c_kwh_day_ahead_forecast', 'forecast') or [] -%}
+          {%- set ns = namespace(imp=0, exp=0, pv=0) -%}
+          {%- for p in state_attr('sensor.home_import_price_forecast', 'forecast') or [] -%}
             {%- set dt = as_datetime(p.period_start) -%}
-            {%- if dt and dt.timestamp() > period_start -%}
-              {%- set ns.prices = ns.prices + 1 -%}
+            {%- if dt and dt.timestamp() > period_start and is_number(p.price) -%}
+              {%- set ns.imp = ns.imp + 1 -%}
+            {%- endif -%}
+          {%- endfor -%}
+          {%- for p in state_attr('sensor.home_export_price_forecast', 'forecast') or [] -%}
+            {%- set dt = as_datetime(p.period_start) -%}
+            {%- if dt and dt.timestamp() > period_start and is_number(p.price) -%}
+              {%- set ns.exp = ns.exp + 1 -%}
             {%- endif -%}
           {%- endfor -%}
           {%- for p in state_attr('sensor.helios_forecast_power_now', 'forecast') or [] -%}
@@ -176,13 +172,13 @@ automation:
               {%- set ns.pv = ns.pv + 1 -%}
             {%- endif -%}
           {%- endfor -%}
-          {{ ns.prices >= 5 and ns.pv > 0 }}
+          {{ ns.imp >= 5 and ns.exp >= 5 and ns.pv > 0 }}
       # The payload needs the current period's prices and the real SOC;
       # without them it would drop period 0 or plan from a made-up 50%.
       - condition: template
         value_template: >-
-          {{ is_number(states('sensor.electricity_import_price_live'))
-             and is_number(states('sensor.electricity_spot_price_live'))
+          {{ is_number(states('sensor.home_import_price_live'))
+             and is_number(states('sensor.home_export_price_live'))
              and is_number(states('sensor.al2002118050331_instantaneous_battery_soc')) }}
     actions:
       - action: rest_command.emhass_naive_mpc_optim

@@ -19,7 +19,8 @@ import pandas as pd
 DATA = Path(__file__).parent / "data"
 TZ = "Pacific/Auckland"
 
-# Same constants as the emhass_naive_mpc_optim payload in packages/emhass.yaml
+# Same tariff as Electricity Billing NZ, whose forecast sensors the
+# emhass_naive_mpc_optim payload in packages/emhass.yaml reads (issue #5)
 GST, LOSS, PEAK, OFF, TRANS, LEVY, CREDIT = 1.15, 0.0476, 0.1504, 0.0457, 0.0302, 0.002, 0.0524
 IMP_MARGIN, EXP_MARGIN = 0.028, 0.019
 # Battery model for the simulation. Efficiencies are measured, not from

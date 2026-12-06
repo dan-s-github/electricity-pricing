@@ -1,7 +1,8 @@
 """Dump Electricity Billing NZ's rates per half-hour, as JSON lines on stdout.
 
 Runs inside the Home Assistant container, not locally: export_tariff.py
-pipes it in over SSH (`docker exec -i homeassistant python - START END`).
+pipes it in over SSH (`docker exec -i homeassistant python - SINCE [TITLE]`)
+and it covers SINCE (a date, from NZ midnight) to three days from now.
 It builds the tariff from the entry's stored config with the integration's
 own code, so the backtest prices periods exactly as the integration does,
 with the rates in force on each date. Read-only: it reads the config entries
@@ -13,7 +14,7 @@ same wall-clock time would have in July, with the rates in force on the day).
 """
 import json
 import sys
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 
 sys.path.insert(0, "/config")
@@ -30,8 +31,10 @@ from custom_components.electricity_billing_nz.tariff import (  # noqa: E402
     resolve_band,
 )
 
-start, end = (datetime.fromisoformat(a).astimezone(UTC) for a in sys.argv[1:3])
-title = sys.argv[3] if len(sys.argv) > 3 else None
+start = datetime.combine(date.fromisoformat(sys.argv[1]), time(), NZ_TZ).astimezone(UTC)
+end = datetime.combine(datetime.now(UTC).date() + timedelta(days=3), time(), UTC)
+title = sys.argv[2] if len(sys.argv) > 2 else None
+print(f"{start.isoformat()} to {end.isoformat()}", file=sys.stderr)
 
 entries = json.loads(Path("/config/.storage/core.config_entries").read_text())["data"]["entries"]
 entries = [e for e in entries if e["domain"] == DOMAIN and (title is None or e["title"] == title)]

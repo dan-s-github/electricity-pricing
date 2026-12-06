@@ -12,12 +12,15 @@ HOST="${2:-homeassistant.local}"
 TITLE="${3:-}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$HERE/data"
+trap 'rm -f "$HERE/data/tariff.jsonl.tmp"' EXIT
 
-start=$(TZ=Pacific/Auckland date -j -f %Y-%m-%d "$SINCE" +%Y-%m-%dT00:00%z)
-end=$(date -u -v+3d +%Y-%m-%dT00:00+0000)
-ssh -o BatchMode=yes "$HOST" \
-  "sudo -n docker exec -i homeassistant python - '$start' '$end' ${TITLE:+'$TITLE'}" \
+# Single-quote for the remote shell, escaping any ' inside.
+quote() { printf "'%s'" "$(printf %s "$1" | sed "s/'/'\\\\''/g")"; }
+
+args=$(quote "$SINCE")
+[[ -n $TITLE ]] && args+=" $(quote "$TITLE")"
+ssh -o BatchMode=yes "$HOST" "sudo -n docker exec -i homeassistant python - $args" \
   <"$HERE/ha_tariff.py" >"$HERE/data/tariff.jsonl.tmp"
 mv "$HERE/data/tariff.jsonl.tmp" "$HERE/data/tariff.jsonl"
 
-echo "$(wc -l <"$HERE/data/tariff.jsonl" | tr -d ' ') half-hours, $start to $end"
+echo "$(wc -l <"$HERE/data/tariff.jsonl" | tr -d ' ') half-hours"

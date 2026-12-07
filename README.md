@@ -57,7 +57,7 @@ Custom integrations:
   for the alternative dashboard files
 
 Optional: the [EMHASS add-on](https://github.com/davidusb-geek/emhass-add-on)
-(tested on v0.19.0; 0.18.10 and later need the API token secret
+(tested on v0.20.0; 0.18.10 and later need the API token secret
 described under [EMHASS](#emhass) below).
 
 ## Install
